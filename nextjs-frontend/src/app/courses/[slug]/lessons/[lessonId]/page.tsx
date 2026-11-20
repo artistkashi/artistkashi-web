@@ -9,8 +9,8 @@ import type {
 } from "@/api/openapi-client";
 import {
   coursesGetCourse,
-  getCourseCurriculum,
   getAllLessonProgresses,
+  getCourseCurriculum,
   getCourseProgress,
   getEnrollmentStatus,
   getLessonProgress,
@@ -26,7 +26,6 @@ import {
   exitVideoFullscreen,
   isInFullscreen,
 } from "@/lib/video-fullscreen";
-import type { PointerEvent as ReactPointerEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -51,6 +50,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { LuxuryLoader } from "@/components/ui/LuxuryLoader";
 import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -350,6 +350,7 @@ function VideoPlayer({
       ref={containerRef}
       className="relative w-full h-full bg-black cursor-pointer flex items-center justify-center select-none"
       onClick={onTap ?? togglePlay}
+      onContextMenu={(e) => e.preventDefault()}
     >
       {!videoUrl || videoError ? (
         <div className="flex flex-col items-center justify-center gap-2">
@@ -384,6 +385,10 @@ function VideoPlayer({
             playsInline
             preload="metadata"
             draggable={false}
+            controlsList="nodownload"
+            disablePictureInPicture
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
           />
 
           {!isPlaying && (
@@ -501,7 +506,9 @@ export default function CourseLessonPlayerPage({
   const { data: courseProgress } = useQuery<CourseProgressRead>({
     queryKey: ["course-progress", courseId],
     queryFn: () =>
-      unwrap<CourseProgressRead>(getCourseProgress({ path: { course_id: courseId! } })),
+      unwrap<CourseProgressRead>(
+        getCourseProgress({ path: { course_id: courseId! } })
+      ),
     enabled: !!courseId,
   });
 
@@ -534,7 +541,9 @@ export default function CourseLessonPlayerPage({
     },
     onError: (err) => {
       console.error("Failed to save progress:", err);
-      toast.error("Couldn't save progress. Check your connection and try again.");
+      toast.error(
+        "Couldn't save progress. Check your connection and try again."
+      );
     },
   });
 
@@ -802,7 +811,9 @@ export default function CourseLessonPlayerPage({
     queryClient.invalidateQueries({
       queryKey: ["lesson-progress", courseId, lessonId],
     });
-    queryClient.invalidateQueries({ queryKey: ["all-lesson-progresses", courseId] });
+    queryClient.invalidateQueries({
+      queryKey: ["all-lesson-progresses", courseId],
+    });
   }, [courseId, lessonId, saveProgressMutation, queryClient, nextLesson]);
 
   useEffect(() => {
@@ -959,7 +970,9 @@ export default function CourseLessonPlayerPage({
                 isFullscreen
                   ? "absolute bottom-0 left-0 right-0 z-10 bg-muted-light"
                   : "bg-muted-light border-t border-border",
-                isFullscreen && !isPaused && !controlsVisible &&
+                isFullscreen &&
+                  !isPaused &&
+                  !controlsVisible &&
                   "opacity-0 pointer-events-none"
               )}
               onClick={(e) => e.stopPropagation()}
@@ -982,10 +995,7 @@ export default function CourseLessonPlayerPage({
                       style={{
                         width: `${
                           videoDuration > 0
-                            ? Math.min(
-                                (videoTime / videoDuration) * 100,
-                                100
-                              )
+                            ? Math.min((videoTime / videoDuration) * 100, 100)
                             : 0
                         }%`,
                       }}
@@ -995,10 +1005,7 @@ export default function CourseLessonPlayerPage({
                       style={{
                         left: `${
                           videoDuration > 0
-                            ? Math.min(
-                                (videoTime / videoDuration) * 100,
-                                100
-                              )
+                            ? Math.min((videoTime / videoDuration) * 100, 100)
                             : 0
                         }%`,
                       }}
