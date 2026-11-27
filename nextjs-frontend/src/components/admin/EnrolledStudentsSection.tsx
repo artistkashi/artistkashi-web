@@ -1,17 +1,21 @@
 "use client";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GraduationCap, Plus, UserRoundX } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { GraduationCap, Plus, Trash2, UserRoundX } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 
 import { unwrap } from "@/api/client-service";
 import {
+  deleteEnrollment,
   listCourseEnrolledStudents,
   type AdminEnrolledStudentRead,
 } from "@/api/openapi-client";
 import { AddStudentModal } from "@/components/admin/AddStudentModal";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { StatusModal } from "@/components/ui/StatusModal";
+import { getErrorMessage } from "@/lib/error-handler";
 import { cn, displayPrice } from "@/lib/utils";
 
 interface EnrolledStudentsSectionProps {
@@ -41,6 +45,8 @@ export function EnrolledStudentsSection({
 }: EnrolledStudentsSectionProps) {
   const queryClient = useQueryClient();
   const [addModalOpen, setAddModalOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] =
+    useState<AdminEnrolledStudentRead | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ["admin-course-enrolled-students", courseId],
@@ -57,6 +63,19 @@ export function EnrolledStudentsSection({
     });
     queryClient.invalidateQueries({ queryKey: ["admin-course-stats", courseId] });
   };
+
+  const deleteMutation = useMutation({
+    mutationFn: (enrollmentId: string) =>
+      unwrap(deleteEnrollment({ path: { enrollment_id: enrollmentId } })),
+    onSuccess: () => {
+      toast.success("Student removed from course");
+      setDeleteTarget(null);
+      handleEnrolled();
+    },
+    onError: (err) => {
+      toast.error(getErrorMessage(err));
+    },
+  });
 
   return (
     <div className="space-y-4">
@@ -107,9 +126,10 @@ export function EnrolledStudentsSection({
                   "Status",
                   "Enrolled",
                   "Progress",
-                ].map((h) => (
+                  "",
+                ].map((h, i) => (
                   <th
-                    key={h}
+                    key={h || `col-${i}`}
                     className="px-4 py-3 text-left text-2xs font-mono text-text-muted uppercase tracking-widest"
                   >
                     {h}
@@ -181,6 +201,16 @@ export function EnrolledStudentsSection({
                       <span className="text-xs text-text-muted">—</span>
                     )}
                   </td>
+                  <td className="px-4 py-3 text-right">
+                    <button
+                      onClick={() => setDeleteTarget(student)}
+                      className="p-2 text-text-muted hover:text-red-400 hover:bg-red-400/10 transition-colors rounded-sm"
+                      aria-label={`Remove ${student.user_full_name || student.user_email || "student"} from course`}
+                      title="Remove student"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -194,6 +224,22 @@ export function EnrolledStudentsSection({
         courseId={courseId}
         courseTitle={courseTitle}
         onEnrolled={handleEnrolled}
+      />
+
+      <StatusModal
+        isOpen={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        type="error"
+        title="Remove Student"
+        message={`This will remove ${deleteTarget?.user_full_name || deleteTarget?.user_email || "this student"}'s access to ${courseTitle}.\nPayment records will remain for audit.`}
+        actionText={deleteMutation.isPending ? "Removing..." : "Remove"}
+        onAction={() => {
+          if (deleteTarget) {
+            deleteMutation.mutate(deleteTarget.id);
+          }
+        }}
+        secondaryText="Cancel"
+        onSecondary={() => setDeleteTarget(null)}
       />
     </div>
   );

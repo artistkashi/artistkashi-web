@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/error-handler";
 import {
   getAdminCoupon,
   updateAdminCoupon,
@@ -39,7 +40,7 @@ export default function EditCouponPage() {
       toast.success("Coupon updated successfully");
       router.push(`/admin/coupons/${couponId}`);
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err) => toast.error(getErrorMessage(err)),
     onSettled: () => setIsSubmitting(false),
   });
 

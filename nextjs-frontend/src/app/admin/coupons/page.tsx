@@ -10,6 +10,7 @@ import { PrimaryBtn, GhostBtn } from "@/components/ui/buttons";
 import { CustomSelect } from "@/components/ui/custom-select";
 import { StatusModal } from "@/components/ui/StatusModal";
 import { toast } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/error-handler";
 import { cn } from "@/lib/utils";
 import {
   listAdminCoupons,
@@ -56,7 +57,7 @@ export default function AdminCouponsPage() {
       toast.success("Coupon deactivated");
       setDeleteTarget(null);
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err) => toast.error(getErrorMessage(err)),
   });
 
   const columns: ColumnDef<AdminCouponListRead>[] = useMemo(

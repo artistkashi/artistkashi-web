@@ -5,9 +5,15 @@ from fastapi import Depends as depends
 from pydantic import BaseModel
 
 from app.api.dependencies import DatabaseDep
+from app.schemas.course_payment import (
+    AdminBatchDirectEnrollRead,
+    AdminBatchDirectEnrollRequest,
+    AdminUserEnrollmentRead,
+)
 from app.schemas.responses import PaginatedResponse, SuccessResponse
 from app.schemas.user import AdminUserDetailRead, AdminUserListRead
 from app.services.admin_user_service import admin_user_service
+from app.services.course_payment_service import course_payment_service
 
 router = APIRouter(prefix="/users", tags=["ADMIN-USERS"])
 
@@ -103,4 +109,50 @@ async def update_user_status(
     return SuccessResponse(
         message=f"User {action} successfully",
         data=None,
+    )
+
+
+@router.get(
+    "/{user_id}/enrollments",
+    response_model=SuccessResponse[list[AdminUserEnrollmentRead]],
+)
+async def list_admin_user_enrollments(
+    session: DatabaseDep,
+    user_id: UUID,
+):
+    user = await admin_user_service.get_user_detail(session=session, user_id=user_id)
+    if not user:
+        from app.core.exceptions import NotFoundException
+
+        raise NotFoundException(resource="User", identifier=str(user_id))
+
+    enrollments = await course_payment_service.list_user_enrollments_admin(
+        session=session,
+        user_id=user_id,
+    )
+    return SuccessResponse(
+        message="User enrollments retrieved successfully",
+        data=enrollments,
+    )
+
+
+@router.post(
+    "/{user_id}/enrollments/batch",
+    response_model=SuccessResponse[AdminBatchDirectEnrollRead],
+)
+async def admin_batch_direct_enroll_user(
+    session: DatabaseDep,
+    user_id: UUID,
+    payload: AdminBatchDirectEnrollRequest,
+):
+    result = await course_payment_service.admin_batch_direct_enroll(
+        session=session,
+        user_id=user_id,
+        course_ids=payload.course_ids,
+        total_amount_paid=payload.total_amount_paid,
+        note=payload.note,
+    )
+    return SuccessResponse(
+        message="Student enrolled in selected courses successfully",
+        data=result,
     )

@@ -26,10 +26,13 @@ from app.models.course_enrollment import CourseEnrollment
 from app.models.course_payment import CoursePayment, CoursePaymentStatus
 from app.models.user import User
 from app.schemas.course import CourseRead
-from app.schemas.course_enrollment import CourseEnrollmentRead
+from app.schemas.course_enrollment import CourseEnrollmentCreate, CourseEnrollmentRead
 from app.schemas.course_payment import (
+    AdminBatchDirectEnrollItemRead,
+    AdminBatchDirectEnrollRead,
     AdminCoursePaymentRead,
     AdminEnrolledStudentRead,
+    AdminUserEnrollmentRead,
     CoursePaymentCreate,
     CoursePaymentRead,
     CoursePaymentVerificationRequest,
@@ -413,6 +416,159 @@ class CoursePaymentService:
                 f"Failed to create direct enrollment: {exc}",
             ) from exc
 
+    async def admin_batch_direct_enroll(
+        self,
+        *,
+        session: AsyncSession,
+        user_id: uuid.UUID,
+        course_ids: list[uuid.UUID],
+        total_amount_paid: Decimal,
+        note: str | None = None,
+    ) -> AdminBatchDirectEnrollRead:
+        """Admin records an offline combo payment and enrolls a student in multiple courses.
+
+        The total amount is split equally across selected courses. Rounding is
+        applied to 2 decimals and any remainder is assigned to the last course so
+        stored per-course amounts sum exactly to the total.
+        """
+        if not course_ids:
+            raise ValidationException(message="At least one course must be selected")
+
+        unique_course_ids: list[uuid.UUID] = []
+        seen: set[uuid.UUID] = set()
+        for course_id in course_ids:
+            if course_id not in seen:
+                seen.add(course_id)
+                unique_course_ids.append(course_id)
+        if len(unique_course_ids) != len(course_ids):
+            raise ValidationException(message="Duplicate courses were selected")
+
+        user = await crud_user_payment.get(
+            db=session,
+            id=user_id,
+            is_deleted=False,
+            schema_to_select=UserRead,
+            return_as_model=True,
+        )
+        if not user:
+            raise NotFoundException(
+                resource="User",
+                identifier=str(user_id),
+                error_code=ErrorCode.USER_NOT_FOUND,
+            )
+
+        courses: list[CourseRead] = []
+        for course_id in unique_course_ids:
+            course = await crud_course.get(
+                db=session,
+                id=course_id,
+                is_deleted=False,
+                schema_to_select=CourseRead,
+                return_as_model=True,
+            )
+            if not course:
+                raise NotFoundException(
+                    resource="Course",
+                    identifier=str(course_id),
+                    error_code=ErrorCode.COURSE_NOT_FOUND,
+                )
+
+            already_enrolled = await crud_course_enrollment.exists(
+                db=session, user_id=user_id, course_id=course_id
+            )
+            if already_enrolled:
+                raise ConflictException(
+                    message=f"Student is already enrolled in course: {course.title}",
+                    error_code=ErrorCode.ENROLLMENT_ALREADY_EXISTS,
+                )
+            courses.append(course)
+
+        count = len(courses)
+        cent = Decimal("0.01")
+        base_amount = (total_amount_paid / count).quantize(cent)
+        amounts = [base_amount for _ in range(count)]
+        amounts[-1] = (total_amount_paid - sum(amounts[:-1], Decimal("0.00"))).quantize(
+            cent
+        )
+        if any(amount <= 0 for amount in amounts):
+            raise ValidationException(
+                message="Total amount is too small to split across selected courses"
+            )
+
+        try:
+            items: list[AdminBatchDirectEnrollItemRead] = []
+            for course, amount_paid in zip(courses, amounts, strict=True):
+                payment = await crud_course_payment.create(
+                    db=session,
+                    object=CoursePaymentCreate(
+                        user_id=user_id,
+                        course_id=course.id,
+                        amount=amount_paid,
+                        razorpay_order_id=None,
+                        status=CoursePaymentStatus.PAID,
+                    ),
+                    schema_to_select=CoursePaymentRead,
+                    return_as_model=True,
+                    commit=False,
+                )
+
+                await crud_course_payment.update(
+                    db=session,
+                    id=payment.id,
+                    object={
+                        "payment_method": "direct",
+                        "paid_at": datetime.now(UTC),
+                        "admin_note": note,
+                    },
+                    commit=False,
+                )
+
+                enrollment = await crud_course_enrollment.create(
+                    db=session,
+                    object=CourseEnrollmentCreate(
+                        user_id=user_id,
+                        course_id=course.id,
+                    ),
+                    schema_to_select=CourseEnrollmentRead,
+                    return_as_model=True,
+                    commit=False,
+                )
+                items.append(
+                    AdminBatchDirectEnrollItemRead(
+                        course_id=course.id,
+                        course_title=course.title,
+                        amount_paid=amount_paid,
+                        enrollment=enrollment,
+                    )
+                )
+
+            await session.commit()
+
+            for course in courses:
+                try:
+                    await send_course_purchase_email(
+                        user=user,
+                        course_title=course.title,
+                        course_slug=course.slug,
+                    )
+                except Exception:
+                    pass
+
+            return AdminBatchDirectEnrollRead(
+                enrollments=items,
+                total_amount_paid=total_amount_paid,
+                courses_enrolled=len(items),
+            )
+
+        except Exception as exc:
+            await session.rollback()
+            if isinstance(exc, (ConflictException, NotFoundException, ValidationException, ServiceException)):
+                raise
+            raise ServiceException(
+                "Course Payment",
+                f"Failed to create batch direct enrollment: {exc}",
+            ) from exc
+
     async def list_course_enrolled_students(
         self,
         *,
@@ -485,6 +641,80 @@ class CoursePaymentService:
             )
 
         return enrolled
+
+    async def list_user_enrollments_admin(
+        self,
+        *,
+        session: AsyncSession,
+        user_id: uuid.UUID,
+    ) -> list[AdminUserEnrollmentRead]:
+        """Admin view of a user's course enrollments with course/payment/progress info."""
+        stmt = (
+            select(
+                CourseEnrollment,
+                Course.title.label("course_title"),
+                Course.slug.label("course_slug"),
+                Course.thumbnail_url.label("course_thumbnail_url"),
+                CoursePayment.amount.label("amount_paid"),
+                CoursePayment.payment_method.label("payment_method"),
+                CoursePayment.status.label("payment_status"),
+                CoursePayment.paid_at.label("paid_at"),
+                CoursePayment.admin_note.label("payment_note"),
+            )
+            .join(Course, Course.id == CourseEnrollment.course_id)
+            .outerjoin(
+                CoursePayment,
+                and_(
+                    CoursePayment.user_id == CourseEnrollment.user_id,
+                    CoursePayment.course_id == CourseEnrollment.course_id,
+                    CoursePayment.status == CoursePaymentStatus.PAID,
+                ),
+            )
+            .where(
+                CourseEnrollment.user_id == user_id,
+                Course.is_deleted.is_(False),
+            )
+            .order_by(CourseEnrollment.created_at.desc())
+        )
+        rows = (await session.execute(stmt)).all()
+
+        enrollments: list[AdminUserEnrollmentRead] = []
+        for row in rows:
+            enrollment = row[0]
+            try:
+                progress = await progress_service.get_course_progress(
+                    session=session,
+                    user_id=enrollment.user_id,
+                    course_id=enrollment.course_id,
+                )
+                progress_percentage = progress.progress_percentage
+            except Exception:
+                progress_percentage = None
+
+            enrollments.append(
+                AdminUserEnrollmentRead(
+                    id=enrollment.id,
+                    user_id=enrollment.user_id,
+                    course_id=enrollment.course_id,
+                    enrolled_at=enrollment.enrolled_at,
+                    completed_at=enrollment.completed_at,
+                    expires_at=enrollment.expires_at,
+                    is_active=enrollment.is_active,
+                    created_at=enrollment.created_at,
+                    updated_at=enrollment.updated_at,
+                    course_title=row.course_title,
+                    course_slug=row.course_slug,
+                    course_thumbnail_url=row.course_thumbnail_url,
+                    amount_paid=row.amount_paid,
+                    payment_method=row.payment_method,
+                    payment_status=row.payment_status,
+                    paid_at=row.paid_at,
+                    admin_note=row.payment_note,
+                    progress_percentage=progress_percentage,
+                )
+            )
+
+        return enrollments
 
     async def list_course_payments(
         self,

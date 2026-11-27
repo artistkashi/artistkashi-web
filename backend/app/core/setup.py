@@ -118,6 +118,10 @@ def create_application(
 
     app = FastAPI(lifespan=lifespan, **kwargs)
 
+    app.add_middleware(TrailingSlashMiddleware)
+    app.add_middleware(ResponseWrapperMiddleware)
+    # Add CORS last so it is outermost and always attaches CORS headers,
+    # including on error responses and responses rewritten by middleware.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.CORS_ORIGINS),
@@ -125,9 +129,6 @@ def create_application(
         allow_methods=["*"],
         allow_headers=["*"],
     )
-
-    app.add_middleware(TrailingSlashMiddleware)
-    app.add_middleware(ResponseWrapperMiddleware)
 
     setup_exception_handlers(app)
 

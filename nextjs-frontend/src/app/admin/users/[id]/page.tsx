@@ -2,15 +2,26 @@
 
 import type {
   AdminUserDetailRead,
+  AdminUserEnrollmentRead,
   UpdateUserStatusRequest,
 } from "@/api/openapi-client";
-import { getAdminUserDetail, updateUserStatus } from "@/api/openapi-client";
+import {
+  deleteEnrollment,
+  getAdminUserDetail,
+  listAdminUserEnrollments,
+  updateUserStatus,
+} from "@/api/openapi-client";
+import { unwrap } from "@/api/client-service";
+import { AddCoursesToUserModal } from "@/components/admin/AddCoursesToUserModal";
 import { ImageWithFallback } from "@/components/ui/ImageWithFallback";
 import { Skeleton } from "@/components/ui/Skeleton";
+import { StatusModal } from "@/components/ui/StatusModal";
 import { cn, displayPrice } from "@/lib/utils";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import {
   ArrowLeft,
+  BookOpen,
   Calendar,
   CheckCircle,
   Clock,
@@ -22,9 +33,11 @@ import {
   Mail,
   MapPin,
   Phone,
+  Plus,
   RefreshCw,
   Shield,
   ShoppingBag,
+  Trash2,
   UserCheck,
   UserMinus,
   UserX,
@@ -73,6 +86,31 @@ export default function AdminUserDetailPage({
 
   const [showStatusModal, setShowStatusModal] = useState(false);
   const [statusLoading, setStatusLoading] = useState(false);
+  const [addCoursesOpen, setAddCoursesOpen] = useState(false);
+  const [enrollmentDeleteTarget, setEnrollmentDeleteTarget] =
+    useState<AdminUserEnrollmentRead | null>(null);
+  const queryClient = useQueryClient();
+
+  const enrollmentsQuery = useQuery({
+    queryKey: ["admin-user-enrollments", id],
+    queryFn: () =>
+      unwrap(listAdminUserEnrollments({ path: { user_id: id } })),
+    enabled: !!id,
+  });
+
+  const deleteEnrollmentMutation = useMutation({
+    mutationFn: (enrollmentId: string) =>
+      unwrap(deleteEnrollment({ path: { enrollment_id: enrollmentId } })),
+    onSuccess: () => {
+      toast.success("Enrollment removed");
+      setEnrollmentDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: ["admin-user-enrollments", id] });
+      fetchUser(true);
+    },
+    onError: () => {
+      toast.error("Failed to remove enrollment");
+    },
+  });
 
   const handleToggleStatus = async () => {
     if (!user) return;
@@ -370,6 +408,130 @@ export default function AdminUserDetailPage({
         </div>
       )}
 
+      {/* Enrolled Courses */}
+      {!user.is_deleted && (
+        <div className="border border-border bg-muted-light p-6 rounded-sm">
+          <div className="flex items-center justify-between gap-4 mb-4">
+            <h2 className="text-text-main font-bold text-sm uppercase tracking-wider flex items-center gap-2">
+              <GraduationCap size={14} className="text-gold" /> Enrolled Courses
+            </h2>
+            <button
+              onClick={() => setAddCoursesOpen(true)}
+              className="inline-flex items-center gap-2 px-3 py-2 text-2xs font-mono tracking-widest uppercase border border-gold/30 text-gold bg-gold/5 hover:bg-gold/10 transition-colors rounded-sm"
+            >
+              <Plus size={12} /> Add to Courses
+            </button>
+          </div>
+
+          {enrollmentsQuery.isLoading ? (
+            <div className="space-y-2">
+              {Array.from({ length: 3 }).map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full gold-shimmer" />
+              ))}
+            </div>
+          ) : (enrollmentsQuery.data?.length ?? 0) === 0 ? (
+            <div className="border border-border/60 border-dashed rounded-sm p-8 text-center">
+              <BookOpen size={24} className="mx-auto text-text-muted/40 mb-2" />
+              <p className="text-text-muted text-xs font-mono uppercase tracking-widest">
+                No course enrollments
+              </p>
+            </div>
+          ) : (
+            <div className="border border-border rounded-sm overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border bg-dark/30">
+                    {["Course", "Amount", "Payment", "Enrolled", "Progress", ""].map(
+                      (h) => (
+                        <th
+                          key={h || "actions"}
+                          className="px-4 py-3 text-left text-2xs font-mono text-text-muted uppercase tracking-widest"
+                        >
+                          {h}
+                        </th>
+                      )
+                    )}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(enrollmentsQuery.data ?? []).map((enrollment) => (
+                    <tr
+                      key={enrollment.id}
+                      className="border-b border-border last:border-b-0 hover:bg-white/[0.02] transition-colors"
+                    >
+                      <td className="px-4 py-3">
+                        <Link
+                          href={`/admin/courses/${enrollment.course_id}`}
+                          className="text-text-main hover:text-gold transition-colors"
+                        >
+                          {enrollment.course_title || "Untitled course"}
+                        </Link>
+                        {enrollment.admin_note && (
+                          <div className="text-2xs text-gold/70 italic mt-0.5 max-w-56 truncate">
+                            {enrollment.admin_note}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-text-main font-mono">
+                        {displayPrice(enrollment.amount_paid)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={cn(
+                            "inline-flex items-center px-2 py-0.5 text-2xs font-mono uppercase tracking-widest border rounded-sm",
+                            enrollment.payment_method === "direct"
+                              ? "border-gold/40 bg-gold/5 text-gold"
+                              : "border-border/60 bg-white/5 text-text-muted"
+                          )}
+                        >
+                          {enrollment.payment_method === "direct"
+                            ? "Direct"
+                            : enrollment.payment_method || "—"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-text-muted font-mono">
+                        {enrollment.enrolled_at
+                          ? format(new Date(enrollment.enrolled_at), "dd MMM yyyy")
+                          : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {enrollment.progress_percentage != null ? (
+                          <div className="flex items-center gap-2">
+                            <div className="h-1 w-20 bg-dark border border-border/40 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-gold transition-all"
+                                style={{
+                                  width: `${Math.min(100, enrollment.progress_percentage)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="text-xs text-text-muted font-mono">
+                              {Math.round(enrollment.progress_percentage)}%
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <button
+                          onClick={() => setEnrollmentDeleteTarget(enrollment)}
+                          className="p-2 text-text-muted hover:text-red-400 hover:bg-red-400/10 transition-colors rounded-sm"
+                          aria-label={`Remove enrollment for ${enrollment.course_title || "course"}`}
+                          title="Remove enrollment"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="border border-border bg-muted-light p-5 text-center rounded-sm">
@@ -457,6 +619,34 @@ export default function AdminUserDetailPage({
           </div>
         </div>
       </div>
+
+      <AddCoursesToUserModal
+        isOpen={addCoursesOpen}
+        onClose={() => setAddCoursesOpen(false)}
+        userId={id}
+        userName={user.full_name}
+        enrolledCourseIds={(enrollmentsQuery.data ?? []).map((e) => e.course_id)}
+        onEnrolled={() => {
+          queryClient.invalidateQueries({ queryKey: ["admin-user-enrollments", id] });
+          fetchUser(true);
+        }}
+      />
+
+      <StatusModal
+        isOpen={!!enrollmentDeleteTarget}
+        onClose={() => setEnrollmentDeleteTarget(null)}
+        type="error"
+        title="Remove Enrollment"
+        message={`This will remove ${user.full_name}'s access to ${enrollmentDeleteTarget?.course_title || "this course"}.\nPayment records will remain for audit.`}
+        actionText={deleteEnrollmentMutation.isPending ? "Removing..." : "Remove"}
+        onAction={() => {
+          if (enrollmentDeleteTarget) {
+            deleteEnrollmentMutation.mutate(enrollmentDeleteTarget.id);
+          }
+        }}
+        secondaryText="Cancel"
+        onSecondary={() => setEnrollmentDeleteTarget(null)}
+      />
 
       {/* Block/Unblock confirmation modal */}
       {showStatusModal && (

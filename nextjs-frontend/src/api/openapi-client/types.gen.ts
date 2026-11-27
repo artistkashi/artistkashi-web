@@ -179,6 +179,63 @@ export type AddressUpdate = {
 };
 
 /**
+ * AdminBatchDirectEnrollItemRead
+ */
+export type AdminBatchDirectEnrollItemRead = {
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Course Title
+     */
+    course_title?: string | null;
+    /**
+     * Amount Paid
+     */
+    amount_paid: string;
+    enrollment: CourseEnrollmentRead;
+};
+
+/**
+ * AdminBatchDirectEnrollRead
+ */
+export type AdminBatchDirectEnrollRead = {
+    /**
+     * Enrollments
+     */
+    enrollments: Array<AdminBatchDirectEnrollItemRead>;
+    /**
+     * Total Amount Paid
+     */
+    total_amount_paid: string;
+    /**
+     * Courses Enrolled
+     */
+    courses_enrolled: number;
+};
+
+/**
+ * AdminBatchDirectEnrollRequest
+ *
+ * Admin enrolls a student in multiple courses with a combo total amount.
+ */
+export type AdminBatchDirectEnrollRequest = {
+    /**
+     * Course Ids
+     */
+    course_ids: Array<string>;
+    /**
+     * Total Amount Paid
+     */
+    total_amount_paid: number | string;
+    /**
+     * Note
+     */
+    note?: string | null;
+};
+
+/**
  * AdminCouponCreate
  *
  * Schema for admin creating a coupon.
@@ -887,6 +944,86 @@ export type AdminUserDetailRead = {
      * Provider Type
      */
     readonly provider_type: string | null;
+};
+
+/**
+ * AdminUserEnrollmentRead
+ *
+ * Enrollment entry shown on the admin user detail page.
+ */
+export type AdminUserEnrollmentRead = {
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at?: string | null;
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * User Id
+     */
+    user_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string;
+    /**
+     * Enrolled At
+     */
+    enrolled_at: string;
+    /**
+     * Completed At
+     */
+    completed_at?: string | null;
+    /**
+     * Expires At
+     */
+    expires_at?: string | null;
+    /**
+     * Is Active
+     */
+    is_active?: boolean;
+    /**
+     * Course Title
+     */
+    course_title?: string | null;
+    /**
+     * Course Slug
+     */
+    course_slug?: string | null;
+    /**
+     * Course Thumbnail Url
+     */
+    course_thumbnail_url?: string | null;
+    /**
+     * Amount Paid
+     */
+    amount_paid?: string | null;
+    /**
+     * Payment Method
+     */
+    payment_method?: string | null;
+    /**
+     * Payment Status
+     */
+    payment_status?: string | null;
+    /**
+     * Paid At
+     */
+    paid_at?: string | null;
+    /**
+     * Admin Note
+     */
+    admin_note?: string | null;
+    /**
+     * Progress Percentage
+     */
+    progress_percentage?: number | null;
 };
 
 /**
@@ -4541,6 +4678,26 @@ export type SuccessResponseAddressRead = {
 };
 
 /**
+ * SuccessResponse[AdminBatchDirectEnrollRead]
+ */
+export type SuccessResponseAdminBatchDirectEnrollRead = {
+    /**
+     * Success
+     */
+    success?: boolean;
+    /**
+     * Status
+     */
+    status?: number;
+    /**
+     * Message
+     */
+    message: string;
+    data?: AdminBatchDirectEnrollRead | null;
+    meta?: Meta;
+};
+
+/**
  * SuccessResponse[AdminCouponRead]
  */
 export type SuccessResponseAdminCouponRead = {
@@ -5416,6 +5573,29 @@ export type SuccessResponseListAdminEnrolledStudentRead = {
      * Data
      */
     data?: Array<AdminEnrolledStudentRead> | null;
+    meta?: Meta;
+};
+
+/**
+ * SuccessResponse[list[AdminUserEnrollmentRead]]
+ */
+export type SuccessResponseListAdminUserEnrollmentRead = {
+    /**
+     * Success
+     */
+    success?: boolean;
+    /**
+     * Status
+     */
+    status?: number;
+    /**
+     * Message
+     */
+    message: string;
+    /**
+     * Data
+     */
+    data?: Array<AdminUserEnrollmentRead> | null;
     meta?: Meta;
 };
 
@@ -7786,6 +7966,66 @@ export type UpdateUserStatusResponses = {
 };
 
 export type UpdateUserStatusResponse = UpdateUserStatusResponses[keyof UpdateUserStatusResponses];
+
+export type ListAdminUserEnrollmentsData = {
+    body?: never;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/admin/users/{user_id}/enrollments';
+};
+
+export type ListAdminUserEnrollmentsErrors = {
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type ListAdminUserEnrollmentsError = ListAdminUserEnrollmentsErrors[keyof ListAdminUserEnrollmentsErrors];
+
+export type ListAdminUserEnrollmentsResponses = {
+    /**
+     * Successful Response
+     */
+    200: SuccessResponseListAdminUserEnrollmentRead;
+};
+
+export type ListAdminUserEnrollmentsResponse = ListAdminUserEnrollmentsResponses[keyof ListAdminUserEnrollmentsResponses];
+
+export type AdminBatchDirectEnrollUserData = {
+    body: AdminBatchDirectEnrollRequest;
+    path: {
+        /**
+         * User Id
+         */
+        user_id: string;
+    };
+    query?: never;
+    url: '/api/admin/users/{user_id}/enrollments/batch';
+};
+
+export type AdminBatchDirectEnrollUserErrors = {
+    /**
+     * Validation Error
+     */
+    422: ErrorResponse;
+};
+
+export type AdminBatchDirectEnrollUserError = AdminBatchDirectEnrollUserErrors[keyof AdminBatchDirectEnrollUserErrors];
+
+export type AdminBatchDirectEnrollUserResponses = {
+    /**
+     * Successful Response
+     */
+    200: SuccessResponseAdminBatchDirectEnrollRead;
+};
+
+export type AdminBatchDirectEnrollUserResponse = AdminBatchDirectEnrollUserResponses[keyof AdminBatchDirectEnrollUserResponses];
 
 export type ListCategoriesData = {
     body?: never;

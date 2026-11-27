@@ -8,6 +8,7 @@ import { ArrowLeft, Edit, Trash2, Copy, ExternalLink, Calendar, Clock, Users, Ta
 import { GhostBtn } from "@/components/ui/buttons";
 import { StatusModal } from "@/components/ui/StatusModal";
 import { toast } from "@/lib/toast";
+import { getErrorMessage } from "@/lib/error-handler";
 import { displayPrice } from "@/lib/utils";
 import {
   getAdminCoupon,
@@ -60,7 +61,7 @@ export default function CouponDetailPage() {
       toast.success("Coupon deactivated");
       router.push("/admin/coupons");
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err) => toast.error(getErrorMessage(err)),
   });
 
   useEffect(() => {
